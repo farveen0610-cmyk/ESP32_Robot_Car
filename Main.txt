@@ -1,0 +1,41 @@
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <ESP32Servo.h>
+
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET -1
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+// Motor pins
+const int IN1 = 26, IN2 = 27, IN3 = 14, IN4 = 12;
+const int ENA = 25, ENB = 33;
+// Ultrasonic
+const int TRIG_PIN = 5, ECHO_PIN = 18;
+// Servo
+const int SERVO_PIN = 13;
+Servo myServo;
+
+const int PWM_CH_LEFT = 0, PWM_CH_RIGHT = 1;
+const int PWM_FREQ = 20000, PWM_RES = 8;
+const int BASE_SPEED = 200, SAFE_DISTANCE_CM = 20;
+
+void setMotorLeft(bool forward){digitalWrite(IN1,forward);digitalWrite(IN2,!forward);}
+void setMotorRight(bool forward){digitalWrite(IN3,forward);digitalWrite(IN4,!forward);}
+void setSpeedLeft(int s){ledcWrite(PWM_CH_LEFT,constrain(s,0,255));}
+void setSpeedRight(int s){ledcWrite(PWM_CH_RIGHT,constrain(s,0,255));}
+void stopMotors(){digitalWrite(IN1,LOW);digitalWrite(IN2,LOW);digitalWrite(IN3,LOW);digitalWrite(IN4,LOW);setSpeedLeft(0);setSpeedRight(0);}
+void forward(int s=BASE_SPEED){setMotorLeft(true);setMotorRight(true);setSpeedLeft(s);setSpeedRight(s);}
+void backward(int s=BASE_SPEED){setMotorLeft(false);setMotorRight(false);setSpeedLeft(s);setSpeedRight(s);}
+void turnLeft(int s=BASE_SPEED){setMotorLeft(false);setMotorRight(true);setSpeedLeft(s);setSpeedRight(s);}
+void turnRight(int s=BASE_SPEED){setMotorLeft(true);setMotorRight(false);setSpeedLeft(s);setSpeedRight(s);}
+
+long readDistanceCM(){digitalWrite(TRIG_PIN,LOW);delayMicroseconds(2);digitalWrite(TRIG_PIN,HIGH);delayMicroseconds(10);digitalWrite(TRIG_PIN,LOW);long dur=pulseIn(ECHO_PIN,HIGH,30000);return dur==0?999:dur/58;}
+
+void setupOLED(){if(!display.begin(SSD1306_SWITCHCAPVCC,0x3C)){for(;;);}display.clearDisplay();display.setTextSize(1);display.setTextColor(SSD1306_WHITE);display.setCursor(0,0);display.println("ESP32 Robot Car");display.display();}
+void showStatus(long d){display.clearDisplay();display.setCursor(0,0);display.print("Dist: ");display.print(d);display.println(" cm");if(d<=SAFE_DISTANCE_CM){display.fillRect(20,30,25,10,SSD1306_WHITE);display.fillRect(80,30,25,10,SSD1306_WHITE);}else{display.drawRect(20,30,25,10,SSD1306_WHITE);display.drawRect(80,30,25,10,SSD1306_WHITE);}display.display();}
+
+void setup(){pinMode(IN1,OUTPUT);pinMode(IN2,OUTPUT);pinMode(IN3,OUTPUT);pinMode(IN4,OUTPUT);pinMode(ENA,OUTPUT);pinMode(ENB,OUTPUT);pinMode(TRIG_PIN,OUTPUT);pinMode(ECHO_PIN,INPUT);ledcSetup(PWM_CH_LEFT,PWM_FREQ,PWM_RES);ledcSetup(PWM_CH_RIGHT,PWM_FREQ,PWM_RES);ledcAttachPin(ENA,PWM_CH_LEFT);ledcAttachPin(ENB,PWM_CH_RIGHT);myServo.attach(SERVO_PIN);myServo.write(90);Wire.begin(21,22);setupOLED();stopMotors();}
+
+void loop(){long dist=readDistanceCM();showStatus(dist);if(dist<=SAFE_DISTANCE_CM){stopMotors();delay(100);int bestAngle=90;long bestDist=-1;for(int angle=40;angle<=140;angle+=20){myServo.write(angle);delay(300);long d=readDistanceCM();showStatus(d);if(d>bestDist){bestDist=d;bestAngle=angle;}}if(bestDist>SAFE_DISTANCE_CM&&bestAngle>90){turnRight();delay(350);}else if(bestDist>SAFE_DISTANCE_CM&&bestAngle<90){turnLeft();delay(350);}else{backward();delay(500);turnRight();delay(400);}stopMotors();myServo.write(90);}else{forward();}delay(50);}
